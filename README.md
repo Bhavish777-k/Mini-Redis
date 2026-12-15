@@ -1,6 +1,6 @@
 # Fast-KV
 
-**Distributed in-memory caching engine built in C++.**
+Distributed in-memory caching engine built in C++20 for macOS and Linux.
 
 Fast-KV stores frequently accessed application data in memory and distributes keys across storage nodes. A cluster manager handles capacity-based scale-out, replication, and primary failover. Developers connect through one router endpoint, use Python or Node.js SDKs, and manage the cache through a web dashboard.
 
@@ -9,6 +9,8 @@ Fast-KV stores frequently accessed application data in memory and distributes ke
 | Component | Capabilities |
 | --- | --- |
 | Cache engine | `SET`, `GET`, `DEL`, `EXISTS`, `INCR`, key expiration and LRU eviction |
+| Networking | Nonblocking TCP, epoll (Linux), kqueue (macOS), poll fallback |
+| Memory | Sharded storage, reusable slab buffers and logical capacity limits |
 | Cluster | Automatic scale-out at configurable memory thresholds, manual memory resize |
 | Availability | Primary/replica synchronization and automatic primary promotion |
 | Persistence | Append-only log and recovery after restart |
@@ -20,20 +22,19 @@ Fast-KV stores frequently accessed application data in memory and distributes ke
 
 ```mermaid
 flowchart TD
-    APP[Application / Python / Node.js] --> ROUTER[Fast-KV Router :7001]
+    APP[Application / Python / Node.js] --> ROUTER[Router and cluster manager :7001]
     ROUTER --> P1[Primary A]
     ROUTER --> P2[Primary B]
     ROUTER --> PN[Additional primaries]
     P1 --> R1[Replica A]
     P2 --> R2[Replica B]
     PN --> RN[Additional replicas]
-    WEB[Dashboard :8765] --> MANAGER[Cluster Manager]
-    MANAGER --> ROUTER
-    MANAGER --> P1
-    MANAGER --> P2
+    WEB[Dashboard :8765] --> ROUTER
 ```
 
 Applications use Fast-KV as a **cache-aside store**: read from Fast-KV first, load missing values from the primary database, and cache them with a TTL. On a source-data update, the application invalidates or refreshes the corresponding cache key.
+
+Each shard runs in a separate local storage process. The manager starts and supervises nodes using POSIX process APIs, routes by key ownership and available capacity, and promotes ready replicas on primary failure. Scale-out adds local storage processes; it is not a multi-host deployment or CPU-based load balancer.
 
 ## Get started
 
@@ -117,9 +118,10 @@ The control plane presents features in workflow order:
 ## Tests
 
 ```bash
-cmake -S . -B build-debug
-cmake --build build-debug -j4
-ctest --test-dir build-debug --output-on-failure
+cmake -S . -B build-test -DCMAKE_BUILD_TYPE=Debug
+cmake --build build-test -j4
+ctest --test-dir build-test --output-on-failure
+python3 tests/test_cluster_replication.py ./build-test/cluster-manager ./build-test/fast-kv
 python3 tests/test_dashboard_layout.py
 python3 tests/test_sdk_phase8.py
 (cd sdk/node && npm test)
@@ -128,10 +130,10 @@ python3 tests/test_sdk_phase8.py
 To run the launcher integration test, first stop the active cluster and dashboard:
 
 ```bash
-python3 tests/test_easy_install.py ./build-debug/cluster-manager ./build-debug/fast-kv
+python3 tests/test_easy_install.py ./build-test/cluster-manager ./build-test/fast-kv
 ```
 
-More tests live in `tests/`; performance tools are in `benchmarks/`.
+Run cluster integration tests with the required local ports free. Additional tests live in `tests/`. See the [benchmark guide](benchmarks/benchmark_results.md) for workload definitions and reproducible commands.
 
 ## Repository structure
 
@@ -150,6 +152,6 @@ docs/            Setup and technical guidance
 
 ## Compatibility and security
 
-Fast-KV uses a line-based command protocol with whitespace-free key/value tokens, rather than Redis RESP. The current default configuration binds to loopback and has no authentication or TLS; use network isolation if integrating it into a larger environment. Backups require the cluster to be stopped, and automatic scale-in is not included.
+Fast-KV uses a line-based command protocol with whitespace-free key/value tokens, rather than Redis RESP. The current default configuration binds to loopback and has no authentication or TLS; use network isolation if integrating it into a larger environment. Backups require the cluster to be stopped, and automatic scale-in is not included. Replicas run on the same host; host-level fault tolerance and power-loss durability are not guaranteed. The router and manager share a process, so their failure can interrupt service.
 
 See [installation](docs/easy_install.md) and the [cache-aside example](examples/cache_aside.py) for usage details.

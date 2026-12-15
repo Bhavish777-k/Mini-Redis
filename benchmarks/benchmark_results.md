@@ -1,79 +1,51 @@
-# Fast-KV Benchmark Results
+# Benchmarking
 
-## 1. Objective
+Fast-KV includes a sequential TCP client, a concurrent SET workload and a reactor comparison. Run benchmarks against an isolated server with no application data. These tools measure client-observed round-trip latency, including socket and scheduling overhead.
 
-The objective is to measure the performance of the Fast-KV key-value server by testing request throughput and latency.
+## Build
 
-## 2. Test Environment
-
-Record the environment before running the benchmark.
-
-| Item | Details |
-|---|---|
-| Operating system | Linux (e.g. Ubuntu 24.04) |
-| CPU | Fill in your CPU model |
-| RAM | Fill in installed RAM |
-| Compiler | GCC or Clang |
-| Build type | Debug or Release |
-| Server port | 6379 |
-| Client type | Single TCP client |
-
-## 3. Metrics
-
-- **Throughput:** number of successful requests per second.
-- **Average latency:** average time taken for a request and its response.
-- **Completed requests:** number of requests that received the expected response.
-
-## 4. Benchmark Procedure
-
-1. Build the server in Release mode.
-2. Start the server.
-3. Build the benchmark client.
-4. Run the client with 10,000 requests.
-5. Repeat with 50,000 requests.
-6. Record the results.
-7. Repeat each test several times and compare the measurements.
-
-Example commands:
-
-```bash
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build -j"$(nproc)"
-./build/fast-kv &                      # start the server in the background
-./build/benchmark_client 10000
-./build/benchmark_client 50000
-kill -INT %1                           # stop the server
+```sh
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release
+cmake --build build-release -j4
 ```
 
-## 5. Results Table
+## Single-client workload
 
-Fill in the measured values after running each test.
+Start a dedicated server from a temporary working directory to isolate its append-only log:
 
-| Requests | Run | Time (seconds) | Throughput (req/s) | Average latency (ms) |
-|---:|---:|---:|---:|---:|
-| 10,000 | 1 | — | — | — |
-| 10,000 | 2 | — | — | — |
-| 10,000 | 3 | — | — | — |
-| 50,000 | 1 | — | — | — |
-| 50,000 | 2 | — | — | — |
-| 50,000 | 3 | — | — | — |
+```sh
+root="$PWD"
+workdir="$(mktemp -d)"
+(cd "$workdir" && exec "$root/build-release/fast-kv" 6379 8388608)
+```
 
-## 6. Analysis
+In another terminal, from the repository root:
 
-After running the benchmark, discuss:
+```sh
+./build-release/benchmark_client 10000
+./build-release/benchmark_client 50000
+```
 
-- Whether throughput changes as the request count increases.
-- Whether latency remains stable across repeated runs.
-- Whether CPU usage or memory consumption becomes a bottleneck.
-- Whether Release mode performs better than Debug mode.
-- How results change when multiple clients run concurrently.
+## Concurrent SET workload
 
-## 7. Limitations
+With the dedicated server running on port 6379:
 
-The current benchmark uses one client and sends requests sequentially, waiting for each response before sending the next request. It therefore does not represent a high-concurrency workload.
+```sh
+python3 benchmarks/benchmark_fast_kv.py
+```
 
-The measurements include client-side and network round-trip overhead. They should not be treated as pure server execution latency.
+The script pre-fills 10,000 keys and measures 10,000 overwrites per run with 1, 10 and 50 persistent connections. It checks responses and reports the median throughput, mean latency and p95 latency across three runs for each client count.
 
-## 8. Conclusion
+Stop the dedicated server when finished.
 
-Complete this section after testing. Report the actual measurements, identify bottlenecks, and describe the next optimizations to investigate. Do not claim that Fast-KV supports a particular number of simultaneous users unless that workload has been tested.
+## Reactor comparison
+
+```sh
+python3 benchmarks/compare_event_loops.py ./build-release/fast-kv --clients 12 --requests 150 --idle 150 --repeats 3
+```
+
+This script starts isolated server instances and compares the native reactor with the poll fallback.
+
+## Reporting measurements
+
+Record the commit, OS, CPU, compiler, build configuration, persistence policy, payload size, client count and workload with measured results. Single-node results do not establish cluster-wide throughput, and process restart recovery does not establish power-loss durability.

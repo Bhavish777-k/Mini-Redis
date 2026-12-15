@@ -8,14 +8,20 @@
 #include <unordered_map>
 #include <list>
 #include <optional>
+#include <vector>
+#include <memory_resource>
+
+#include "slab_allocator.h"
 
 #include "memory_manager.h"
 
 class KVStore {
 public:
     explicit KVStore(std::size_t maxBytes = 1024 * 1024);
+    bool grow(std::size_t bytes) { return memoryManager_.grow(bytes); }
     std::size_t usedBytes() const { return memoryManager_.usedBytes(); }
     std::size_t maxBytes() const { return memoryManager_.maxBytes(); }
+    SlabResource::Stats allocatorStats() const { return slab_.stats(); }
 
     KVStore(const KVStore&) = delete;
     KVStore& operator=(const KVStore&) = delete;
@@ -35,6 +41,11 @@ public:
     // Return the number of keys
     std::size_t count() const;
 
+    // Bounded lexicographic page, without building a full key snapshot.
+    // Best-effort under concurrent writes; new keys before the cursor may be missed.
+    std::vector<std::string> scanAfter(const std::string& cursor,
+        const std::string& prefix, std::size_t limit) const;
+
     std::optional<std::list<std::string>> evictionsForSet(
     const std::string& key,
     const std::string& value
@@ -45,9 +56,11 @@ private:
 
     struct Shard {
         mutable std::shared_mutex mutex;
-        std::unordered_map<std::string, std::string> data;
+        std::unordered_map<std::string, std::pmr::string> data;
     };
 
+    // Declared before shards_, so pooled values are destroyed before the resource.
+    SlabResource slab_;
     std::array<Shard, SHARD_COUNT> shards_;
     mutable MemoryManager memoryManager_;
 

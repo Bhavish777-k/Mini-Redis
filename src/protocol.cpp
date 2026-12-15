@@ -49,10 +49,15 @@ bool Protocol::isValid(
 
     const std::string& command = parts[0];
 
-    if (command == "STATS" || command == "PING" || command == "COUNT" ||
+    if (command == "STATS" || command == "ALLOCSTATS" ||
+        command == "PING" || command == "COUNT" ||
         command == "KEYS") {
         return parts.size() == 1;
     }
+
+    if (command == "SCAN") return parts.size() == 4;
+
+    if (command == "RELOADCAP") return parts.size() == 1;
 
     if (command == "SET") {
         return parts.size() == 3;

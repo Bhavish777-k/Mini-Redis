@@ -27,6 +27,7 @@ add_executable(fast-kv
     src/thread_pool.cpp
     src/persistence.cpp
     src/memory_manager.cpp
+    src/slab_allocator.cpp
     src/metrics.cpp
 )
 
@@ -38,6 +39,13 @@ target_compile_options(fast-kv PRIVATE
     -Wextra
     -Wpedantic
 )
+
+# Cluster supervisor/router. POSIX process APIs (fork, waitpid, flock, poll).
+if(UNIX)
+    add_executable(cluster-manager cluster/manager.cpp)
+    target_link_libraries(cluster-manager PRIVATE Threads::Threads)
+    target_compile_options(cluster-manager PRIVATE -Wall -Wextra -Wpedantic)
+endif()
 
 # Unit tests
 enable_testing()
@@ -94,3 +102,21 @@ target_link_libraries(benchmark_client PRIVATE Threads::Threads)
 target_sources(test_kv_store PRIVATE src/memory_manager.cpp)
 target_sources(test_concurrency PRIVATE src/memory_manager.cpp)
 target_sources(test_persistence PRIVATE src/memory_manager.cpp)
+# OS memory-allocation experiments (a real PMR resource used by KVStore values).
+foreach(target test_kv_store test_concurrency test_persistence test_eviction)
+    target_sources(${target} PRIVATE src/slab_allocator.cpp)
+endforeach()
+
+add_executable(test_slab_allocator tests/test_slab_allocator.cpp
+    src/slab_allocator.cpp src/kv_store.cpp src/memory_manager.cpp)
+target_link_libraries(test_slab_allocator PRIVATE Threads::Threads)
+add_test(NAME SlabAllocatorTest COMMAND test_slab_allocator)
+
+# Real TCP reactor regression (native epoll/kqueue and forced poll fallback).
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME EventLoopIntegration
+        COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_event_loop_io.py
+            $<TARGET_FILE:fast-kv>)
+endif()

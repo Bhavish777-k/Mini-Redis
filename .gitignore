@@ -1,0 +1,42 @@
+# Build output
+/build/
+/build-*/
+CMakeUserPresets.json
+compile_commands.json
+
+# Runtime state
+/data/
+/cluster-data/
+/cluster-data-backup-*/
+/backups/*
+!/backups/.gitignore
+/dashboard/.manager.log
+/dashboard/.launcher.log
+/dashboard/.launcher.pid
+/dashboard/.last_config.json
+*.log
+
+# Python and Node.js
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+build/
+dist/
+node_modules/
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+security/
+
+# Editor and operating system files
+.DS_Store
+.vscode/
+.idea/
+*.swp
+
+# Local release and patch bundles
+/fastkv_*/
